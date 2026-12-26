@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vision Board 2027</title>
+<meta name="claude:search" content="A monochrome vision board and goal planner for 2027. Six sections hold images, GIFs, videos and quotes that can be dragged anywhere or shuffled with Remix, beside a receipt-style list of goals to tick off. White, black accents, blackletter title.">
+<meta name="robots" content="noindex">
+<link rel="icon" href="img/vinyl.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Arimo:wght@400;500;600&family=Inconsolata:wght@400;600&family=Jacquard+24&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="strip" id="countdown"></div>
+<header><h1>Vision Board 2027</h1></header>
+<div class="page">
+  <nav id="nav" aria-label="Sections"></nav>
+  <div class="layout">
+    <div class="head">
+      <h2 id="title"></h2>
+      <div class="add" id="add">
+        <button type="button" class="plus ink" id="plus" aria-label="Add to this board" aria-expanded="false" aria-controls="menu"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M7 1v12M1 7h12"/></svg></button>
+        <div class="menu" id="menu" hidden>
+          <button type="button" class="row" data-type="quote" aria-expanded="false">Quote<svg width="8" height="12" viewBox="0 0 8 12" aria-hidden="true"><path d="M1.5 1l5 5-5 5"/></svg></button>
+          <form class="panel" data-panel="quote" hidden novalidate>
+            <textarea id="quote-text" aria-label="Your quote" placeholder="Your quote" maxlength="120" rows="3"></textarea>
+            <button type="submit" class="solid">Add quote</button>
+          </form>
+          <button type="button" class="row" data-type="image" aria-expanded="false">Image or GIF<svg width="8" height="12" viewBox="0 0 8 12" aria-hidden="true"><path d="M1.5 1l5 5-5 5"/></svg></button>
+          <form class="panel" data-panel="image" hidden novalidate>
+            <label class="file"><span>Import image or GIF</span><input type="file" id="image-file" accept="image/*"></label>
+            <input type="url" inputmode="url" id="image-url" aria-label="Image URL" placeholder="or paste an image URL">
+            <p class="error" role="alert" hidden></p>
+            <button type="submit" class="solid">Add image</button>
+          </form>
+          <button type="button" class="row" data-type="video" aria-expanded="false">Video<svg width="8" height="12" viewBox="0 0 8 12" aria-hidden="true"><path d="M1.5 1l5 5-5 5"/></svg></button>
+          <form class="panel" data-panel="video" hidden novalidate>
+            <label class="file"><span>Import video</span><input type="file" id="video-file" accept="video/*"></label>
+            <input type="url" inputmode="url" id="video-url" aria-label="Video URL" placeholder="or paste a video URL">
+            <p class="error" role="alert" hidden></p>
+            <button type="submit" class="solid">Add video</button>
+          </form>
+        </div>
+      </div>
+    </div>
+    <button type="button" class="remix ink" id="remix">Remix</button>
+    <main class="board" id="board"></main>
+    <aside class="receipt" aria-label="Goals">
+      <div class="paper">
+        <h3>Goals</h3>
+        <div class="meta"><span id="receipt-section"></span><span id="today"></span></div>
+        <ul id="goals"></ul>
+        <form id="goal-form"><input type="text" id="goal-text" aria-label="New goal" placeholder="Add a goal" maxlength="140" autocomplete="off" enterkeyhint="done"><button type="submit" aria-label="Add goal"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M6 0v12M0 6h12"/></svg></button></form>
+        <div class="total"><span>Done</span><span id="total"></span></div>
+        <div class="bars" id="bars" aria-hidden="true"></div>
+        <button type="button" class="renew ink" id="renew">Renew, clear done</button>
+      </div>
+    </aside>
+  </div>
+</div>
+<div class="toast" id="toast" role="status" hidden><span></span><button type="button">Undo</button></div>
+<script src="store.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
