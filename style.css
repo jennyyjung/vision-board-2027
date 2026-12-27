@@ -8,6 +8,8 @@ input[type=checkbox]{-webkit-appearance:auto;appearance:auto}
 ::placeholder{color:#666;opacity:1}
 :focus-visible{outline:2px solid #000;outline-offset:2px}
 svg{fill:none;stroke:currentColor;stroke-width:1.5;flex:none}
+/* ripples sit behind everything, on the white of the page */
+.pond{position:fixed;left:0;top:0;z-index:-1;pointer-events:none;image-rendering:pixelated}
 .strip{background:#000;color:#fff;font-family:var(--mono);text-transform:uppercase;text-align:center;padding:8px 16px;min-height:37px}
 header{text-align:center;padding:32px 32px 40px}
 h1{margin:0;font:400 72px/1 var(--gothic)}
