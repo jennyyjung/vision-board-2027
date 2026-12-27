@@ -299,10 +299,14 @@
   $('renew').onclick = () => { const done = list('goal').filter((g) => g.done); if (done.length) remove(done, 'Cleared ' + done.length + (done.length === 1 ? ' goal' : ' goals')); };
 
   /* ---------- start ---------- */
-  const samples = async () => { // first visit in this browser only
-    const r = await fetch('samples.json'); if (!r.ok) return;
-    (await r.json()).forEach(({ id, data }) => save({ ...data, id }));
-    save({ id: 'settings', t: 'settings', v: 1 });
+  const samples = async (v) => { // first visit in this browser, or its board still has the first version's placeholder goals
+    const r = await fetch('samples.json', { cache: 'no-cache' }); if (!r.ok) return;
+    (await r.json()).forEach(({ id, data, was }) => {
+      const cur = docs.get(id);
+      if (!v ? data : data?.t === 'goal' && (!cur || cur.text === was)) save({ ...data, id });
+      else if (v && !data && cur?.text === was) kill(cur);
+    });
+    save({ id: 'settings', t: 'settings', v: 2 });
   };
   const start = (kept = {}) => {
     try { const s = localStorage.getItem('vb-section'); if (SECTIONS.some((x) => x[0] === s)) sec = s; } catch (e) { /* private mode */ }
@@ -316,7 +320,7 @@
       docs.clear(); next.forEach((d, id) => docs.set(id, { ...d, id }));
       if (ready) { if (!drag) draw(); }
     }).then(async () => {
-      if (store.local && !docs.has('settings')) await samples().catch(console.error);
+      if (store.local && !(docs.get('settings')?.v >= 2)) await samples(docs.get('settings')?.v).catch(console.error);
       ready = true; clearTimeout(slow); draw();
     }).catch((e) => { console.error(e); clearTimeout(slow); toast("Your board couldn't be opened. Reload to try again."); });
   };
