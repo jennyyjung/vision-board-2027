@@ -8,6 +8,10 @@
   const CROSS = '<path d="M1 1l6 6M7 1L1 7"/>';
   const DOTS = [2, 6, 10].map((x) => `<circle cx="${x}" cy="2" r="1.1"/><circle cx="${x}" cy="6" r="1.1"/>`).join('');
 
+  const GRIP = [2, 6, 10].map((y) => `<circle cx="2" cy="${y}" r="1.1"/><circle cx="6" cy="${y}" r="1.1"/>`).join('');
+  const KIND = { text: 'quote', img: 'image', vid: 'video', clip: 'video' };
+  const called = (d) => d.name || KIND[d.kind];
+
   const docs = new Map();
   let sec = 'career', ready = false, drag = null, gone = null, goneTimer;
   const tiles = new Map();
@@ -15,6 +19,28 @@
   const list = (t, s = sec) => [...docs.values()].filter((d) => d.t === t && d.sec === s).sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1));
   const save = (d) => { docs.set(d.id, d); store.put(d.id, d); };
   const kill = (d) => { docs.delete(d.id); store.del(d.id); };
+
+  /* ---------- edit in place: Enter or clicking away saves, Escape cancels ---------- */
+  let editing = null, sorting = false, stale = false; // stale: the goals changed elsewhere while one was being edited
+  const editText = (btn, field, done, ...extra) => {
+    editing?.(true);
+    const box = el('div', { className: 'edit' }, field, ...extra);
+    const fit = () => { if (field.tagName === 'TEXTAREA') { field.style.height = 0; field.style.height = field.scrollHeight + 'px'; } };
+    const end = (keep, back) => {
+      if (editing !== end) return;
+      editing = null; box.replaceWith(btn);
+      if (keep) done(field.value.trim().replace(/\s+/g, ' '));
+      if (back) btn.focus();
+      if (stale) { stale = false; setTimeout(() => { if (!editing && !sorting) drawGoals(); }, 400); }
+    };
+    editing = end; btn.replaceWith(box); fit(); field.focus(); field.select();
+    field.oninput = fit; field.onblur = () => end(true);
+    field.onkeydown = (e) => {
+      if (e.isComposing || e.keyCode === 229) return; // still choosing characters, e.g. Hangul
+      if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); end(e.key === 'Enter', true); }
+    };
+    return end;
+  };
 
   /* ---------- layout: positions are in grid cells, kept separately for phone (6 columns) and desktop (12) ---------- */
   const cols = () => (board.clientWidth < 560 ? 6 : 12);
@@ -39,7 +65,7 @@
     for (let n = 0; n < 30; n++) {
       const placed = [], pos = new Map(); let area = 0;
       items.map((d) => [Math.random(), d]).sort((a, b) => a[0] - b[0]).forEach(([, d]) => {
-        const s = sizes(d, c), [w, h] = s[Math.floor(Math.random() * s.length)], p = spot(w, h, placed, c, Math.random);
+        const own = d['own' + c] && d[key(c)], s = own ? [[Math.min(own.w, c), own.h]] : sizes(d, c), [w, h] = s[Math.floor(Math.random() * s.length)], p = spot(w, h, placed, c, Math.random);
         placed.push(p); pos.set(d.id, p); area += w * h;
       });
       const H = Math.max(...placed.map((p) => p.y + p.h)), R = Math.max(...placed.map((p) => p.x + p.w));
@@ -60,10 +86,10 @@
   });
 
   /* ---------- tiles ---------- */
-  const fontSize = (d, w, fh) => {
+  const fontSize = (d, w, fh, big) => {
     const g = d.look === 'gothic', n = d.text.length, k = g ? 0.4 : 0.52, aw = w - 56, ah = Math.max(fh - 22, 14);
     const long = Math.max(...d.text.split(/\s+/).map((s) => s.length));
-    return Math.max(13, Math.min(Math.sqrt((aw * ah) / (n * k * 1.35)), aw / (long * k * 1.08), ah / 1.12, g ? 72 : 34));
+    return Math.max(13, Math.min(Math.sqrt((aw * ah) / (n * k * 1.35)), aw / (long * k * 1.08), ah / 1.12, (g ? 72 : 34) * big));
   };
   const linkCard = (d, bare) => {
     const a = el('a', { href: d.href, target: '_blank', rel: 'noopener noreferrer', draggable: false });
@@ -74,15 +100,15 @@
   };
   const makeTile = (d) => {
     const face = el('div', { className: 'face' });
-    const grip = el('button', { type: 'button', className: 'grip' }, svg(12, 8, DOTS)); grip.setAttribute('aria-label', 'Move ' + d.name + ' with arrow keys');
-    const x = el('button', { type: 'button', className: 'x' }, el('i', {}, svg(8, 8, CROSS))); x.setAttribute('aria-label', 'Delete ' + d.name);
-    const n = el('div', { className: ['tile', d.look || '', d.kind === 'clip' ? 'clip' : '', d.spin ? 'spin' : ''].filter(Boolean).join(' ') }, face, el('div', { className: 'cap' }, el('span', { textContent: d.name }), grip), x);
+    const btn = (cls, ...kids) => el('button', { type: 'button', className: cls }, ...kids);
+    const n = el('div', { className: ['tile', d.look || '', d.kind === 'clip' ? 'clip' : '', d.spin ? 'spin' : ''].filter(Boolean).join(' ') },
+      face, el('div', { className: 'cap' }, btn('name'), btn('grip', svg(12, 8, DOTS))), btn('size', el('i', {}, svg(8, 8, '<path d="M7 1v6H1"/>'))), btn('x', el('i', {}, svg(8, 8, CROSS))));
     if (d.kind === 'text') face.append(el('p', { textContent: d.text }));
     else {
       const web = d.href && (d.kind === 'img' ? d.href : d.thumb);
       const show = (src) => {
         if (d.kind === 'vid') { const v = el('video', { src, loop: true, muted: true, autoplay: true, playsInline: true }); v.setAttribute('muted', ''); face.prepend(v); v.play?.().catch(() => {}); return; }
-        const im = el('img', { src, alt: d.name, draggable: false });
+        const im = el('img', { src, alt: called(docs.get(d.id) || d), draggable: false });
         im.onerror = () => { im.remove(); if (d.href) { face.querySelector('a')?.remove(); face.append(linkCard(d, true)); } };
         face.prepend(im);
       };
@@ -92,6 +118,16 @@
     n.dataset.id = d.id;
     return n;
   };
+  const nameTile = (n, d) => {
+    if (n.dataset.name === d.name) return;
+    n.dataset.name = d.name;
+    n.nameButton ||= n.querySelector('.name');
+    n.nameButton.textContent = d.name;
+    n.nameButton.setAttribute('aria-label', d.name ? 'Rename ' + d.name : 'Add a name to this ' + KIND[d.kind]);
+    const set = (c, t) => n.querySelector(c)?.setAttribute('aria-label', t);
+    set('.grip', 'Move ' + called(d) + ' with arrow keys'); set('.size', 'Resize ' + called(d) + ' with arrow keys'); set('.x', 'Delete ' + called(d));
+    const im = n.querySelector('img'); if (im) im.alt = called(d);
+  };
   const drawBoard = () => {
     const c = cols(), u = board.clientWidth / c, gx = c === 6 ? 10 : 16, items = list('item'), pos = place(items, c);
     const ids = new Set(items.map((d) => d.id)), stack = [...items].sort((a, b) => (a.z || 0) - (b.z || 0)).map((d) => d.id);
@@ -100,10 +136,11 @@
       let n = tiles.get(d.id);
       const p = drag?.id === d.id ? drag.p : pos.get(d.id), w = p.w * u - gx, h = p.h * u - 10;
       if (!n) { n = makeTile(d); tiles.set(d.id, n); board.append(n); }
+      nameTile(n, d);
       Object.assign(n.style, { left: p.x * u + 'px', top: p.y * u + 'px', width: w + 'px', height: h + 'px', zIndex: drag?.id === d.id ? 8000 : stack.indexOf(d.id) + 1 });
       if (d.kind === 'text') {
         const t = n.querySelector('p');
-        let f = fontSize(d, w, h - CAP);
+        let f = fontSize(d, w, h - CAP, Math.max(1, p.w / (c === 6 ? 6 : 5)));
         Object.assign(t.style, { fontSize: f + 'px', width: w - 2 + 'px', height: h - CAP - 2 + 'px' }); // the tile itself is still animating to this size
         while (f > 11 && (t.scrollHeight > t.clientHeight + 1 || t.scrollWidth > t.clientWidth + 1)) t.style.fontSize = (f *= 0.94) + 'px';
       }
@@ -116,16 +153,29 @@
   };
 
   /* ---------- receipt ---------- */
+  const field = (value) => { const f = el('textarea', { value, rows: 1, maxLength: 140 }); f.setAttribute('aria-label', 'Goal'); f.enterKeyHint = 'done'; return f; };
   const BAR = [1, 3, 1, 1, 2, 4, 1, 2, 1, 3, 2];
   $('bars').append(...Array.from({ length: 44 }, (_, i) => { const s = el('span'); s.style.width = BAR[(i * 7) % 11] + 'px'; return s; }));
   const drawGoals = () => {
-    const goals = list('goal'), done = goals.filter((g) => g.done).length, focus = document.activeElement?.dataset?.goal;
+    editing?.(true);
+    const active = document.activeElement, role = active?.dataset?.role, focus = active?.closest?.('#goals li')?.dataset.id;
+    const goals = list('goal'), done = goals.filter((g) => g.done).length;
     $('goals').replaceChildren(...goals.map((g) => {
-      const box = el('input', { type: 'checkbox', checked: g.done, onchange: () => { save({ ...g, done: box.checked }); drawGoals(); } }); box.dataset.goal = g.id;
-      const x = el('button', { type: 'button', onclick: () => remove([g], 'Removed goal') }, svg(8, 8, CROSS)); x.setAttribute('aria-label', 'Remove goal: ' + g.text);
-      return el('li', { className: g.done ? 'done' : '' }, el('label', {}, box, el('span', { textContent: g.text })), x);
+      const now = () => docs.get(g.id) || g;
+      const part = (tag, r, props, label, ...kids) => { const n = el(tag, props, ...kids); n.dataset.role = r; if (tag === 'button') n.type = 'button'; if (label) n.setAttribute('aria-label', label); return n; };
+      const box = part('input', 'done', { type: 'checkbox', checked: g.done, onchange: () => { save({ ...now(), done: box.checked }); drawGoals(); } }, g.text);
+      const text = part('button', 'text', { className: 'text', textContent: g.text, title: 'Click to edit, drag to reorder' }, 'Edit goal: ' + g.text);
+      text.onclick = () => editText(text, field(now().text), (v) => {
+        if (!v || v === now().text || !docs.has(g.id)) return; // an emptied goal keeps its text, × removes it
+        save({ ...now(), text: v }); text.textContent = v;
+        text.setAttribute('aria-label', 'Edit goal: ' + v); box.setAttribute('aria-label', v); x.setAttribute('aria-label', 'Remove goal: ' + v);
+      });
+      const x = part('button', 'x', { onclick: () => remove([now()], 'Removed goal') }, 'Remove goal: ' + g.text, svg(8, 8, CROSS));
+      const li = el('li', { className: g.done ? 'done' : '' }, part('button', 'grip', { className: 'sort' }, 'Move goal with arrow keys: ' + g.text, svg(8, 12, GRIP)), el('label', {}, box), text, x);
+      li.dataset.id = g.id;
+      return li;
     }));
-    if (focus) $('goals').querySelector(`[data-goal="${CSS.escape(focus)}"]`)?.focus();
+    if (focus) $('goals').querySelector(`[data-id="${CSS.escape(focus)}"] [data-role="${role}"]`)?.focus();
     $('total').textContent = done + ' / ' + goals.length;
     const lit = goals.length ? Math.round((done / goals.length) * 44) : 0;
     [...$('bars').children].forEach((s, i) => { s.style.background = i < lit ? '#000' : '#d0d0d0'; });
@@ -143,11 +193,12 @@
     const label = SECTIONS.find((s) => s[0] === sec)[1];
     $('title').textContent = $('receipt-section').textContent = label;
     [...$('nav').children].forEach((b) => b.setAttribute('aria-current', b.dataset.sec === sec ? 'page' : 'false'));
-    drawBoard(); drawGoals();
+    drawBoard();
+    if (editing || sorting) stale = true; else drawGoals();
   };
   const go = (s) => {
     if (s === sec) return;
-    sec = s; closeMenu(); tiles.forEach((n) => n.remove()); tiles.clear(); draw();
+    editing?.(true); sec = s; closeMenu(); tiles.forEach((n) => n.remove()); tiles.clear(); draw();
     try { localStorage.setItem('vb-section', s); } catch (e) { /* private mode */ }
   };
   SECTIONS.forEach(([id, name]) => { const b = el('button', { type: 'button', onclick: () => go(id) }, el('span', { textContent: name })); b.dataset.sec = id; $('nav').append(b); });
@@ -160,6 +211,7 @@
     goneTimer = setTimeout(() => { t.hidden = true; dropFiles(); }, 7000);
   };
   function remove(ds, text) {
+    editing?.(true);
     dropFiles();
     if (ds.some((d) => d.t === 'item')) [6, 12].forEach((c) => setPlaces(c, place(list('item'), c))); // keep the others where they are
     gone = ds.map((d) => docs.get(d.id) || d); ds.forEach(kill); draw(); toast(text, true);
@@ -169,28 +221,37 @@
 
   /* ---------- drag, delete, keyboard ---------- */
   let moved = false, tappedAt = 0;
+  // Scale the picture itself, not its caption or the gaps, so its shape stays the same.
+  const scaled = (p, k, c, u) => {
+    const gx = c === 6 ? 10 : 16, w = p.w * u - gx, h = p.h * u - 10 - CAP, most = (c - p.x) * u - gx;
+    k = Math.min(Math.max(k, 84 / w, 40 / h), Math.max(1, most / w));
+    return { ...p, w: (w * k + gx) / u, h: (h * k + 10 + CAP) / u };
+  };
   board.addEventListener('pointerdown', (e) => {
     const n = e.target.closest('.tile'); moved = false;
     if (!n || e.button > 0 || !ready) return;
     const touch = e.pointerType === 'touch';
     if (touch && !n.classList.contains('on')) { board.querySelector('.on')?.classList.remove('on'); n.classList.add('on'); tappedAt = Date.now(); }
-    if (e.target.closest('.x') || (touch && !e.target.closest('.cap'))) return;
+    const sizing = e.target.closest('.size');
+    if (e.target.closest('.x,.edit') || (touch && !sizing && !e.target.closest('.cap'))) return;
     if (!touch && !e.target.closest('button')) e.preventDefault();
     const c = cols(), u = board.clientWidth / c, id = n.dataset.id, start = place(list('item'), c).get(id), sx = e.clientX, sy = e.clientY + scrollY;
+    const gx = c === 6 ? 10 : 16, fw = start.w * u - gx, fh = start.h * u - 10 - CAP;
     drag = { id, p: { ...start } }; n.classList.add('drag');
     const mv = (ev) => {
       if (ev.pointerId !== e.pointerId) return;
       const dx = ev.clientX - sx, dy = ev.clientY + scrollY - sy;
       if (Math.hypot(dx, dy) > 4) moved = true;
       if (!moved) return;
-      drag.p = { ...start, x: Math.max(0, Math.min(c - start.w, start.x + dx / u)), y: Math.max(0, start.y + dy / u) };
+      if (sizing) drag.p = scaled(start, 1 + (dx * fw + dy * fh) / (fw * fw + fh * fh), c, u);
+      else drag.p = { ...start, x: Math.max(0, Math.min(c - start.w, start.x + dx / u)), y: Math.max(0, start.y + dy / u) };
       drawBoard();
     };
     const up = (ev) => {
       if (ev.pointerId !== e.pointerId) return;
       ['pointermove', 'pointerup', 'pointercancel'].forEach((t, i) => removeEventListener(t, i ? up : mv));
       const p = drag.p; drag = null; n.classList.remove('drag');
-      if (moved && docs.has(id)) { const pos = place(list('item'), c); pos.set(id, p); setPlaces(c, pos); save({ ...docs.get(id), z: Date.now() }); }
+      if (moved && docs.has(id)) { const pos = place(list('item'), c); pos.set(id, p); setPlaces(c, pos); save({ ...docs.get(id), z: Date.now(), ...(sizing && { ['own' + c]: true }) }); }
       drawBoard();
     };
     addEventListener('pointermove', mv); addEventListener('pointerup', up); addEventListener('pointercancel', up);
@@ -198,14 +259,25 @@
   board.addEventListener('click', (e) => {
     if (moved) { e.preventDefault(); return; }
     const x = e.target.closest('.x');
-    if (x && Date.now() - tappedAt > 400) { const d = docs.get(x.parentElement.dataset.id); if (d) remove([d], 'Deleted ' + d.name); }
+    if (Date.now() - tappedAt <= 400) return;
+    const name = e.target.closest('.name');
+    if (name) {
+      const id = name.closest('.tile').dataset.id, f = el('input', { type: 'text', value: docs.get(id).name, maxLength: 60, placeholder: 'Name', autocomplete: 'off' });
+      f.setAttribute('aria-label', 'Name'); f.enterKeyHint = 'done';
+      const clear = el('button', { type: 'button', className: 'clear', title: 'Remove name', onpointerdown: (ev) => ev.preventDefault(), onclick: () => { f.value = ''; end(true); } }, svg(8, 8, CROSS));
+      clear.setAttribute('aria-label', 'Remove name');
+      const end = editText(name, f, (v) => { const d = docs.get(id); if (d && v !== d.name) { save({ ...d, name: v }); drawBoard(); } }, clear);
+      return;
+    }
+    if (x) { const d = docs.get(x.parentElement.dataset.id); if (d) remove([d], 'Deleted ' + called(d)); }
   });
   board.addEventListener('keydown', (e) => {
-    const step = { ArrowLeft: [-0.5, 0], ArrowRight: [0.5, 0], ArrowUp: [0, -0.5], ArrowDown: [0, 0.5] }[e.key], g = e.target.closest('.grip');
+    const step = { ArrowLeft: [-0.5, 0], ArrowRight: [0.5, 0], ArrowUp: [0, -0.5], ArrowDown: [0, 0.5] }[e.key], g = e.target.closest('.grip,.size');
     if (!step || !g || !ready) return;
     e.preventDefault();
     const c = cols(), id = g.closest('.tile').dataset.id, pos = place(list('item'), c), p = pos.get(id);
-    pos.set(id, { ...p, x: Math.max(0, Math.min(c - p.w, p.x + step[0])), y: Math.max(0, p.y + step[1]) });
+    if (g.matches('.size')) { pos.set(id, scaled(p, 1 + (step[0] + step[1]) * 0.2, c, board.clientWidth / c)); save({ ...docs.get(id), ['own' + c]: true }); }
+    else pos.set(id, { ...p, x: Math.max(0, Math.min(c - p.w, p.x + step[0])), y: Math.max(0, p.y + step[1]) });
     setPlaces(c, pos); drawBoard();
   });
   $('remix').onclick = () => { if (!ready) return; const c = cols(); setPlaces(c, pack(list('item'), c)); drawBoard(); };
@@ -296,6 +368,38 @@
     e.preventDefault(); const f = $('goal-text'), text = f.value.trim(); if (!text || !ready) return;
     save({ t: 'goal', id: uid('g'), sec, at: Date.now(), text, done: false }); f.value = ''; drawGoals();
   };
+  let sorted = false;
+  const saveOrder = () => [...$('goals').children].forEach((li, i) => { const d = docs.get(li.dataset.id); if (d && d.at !== i) save({ ...d, at: i }); });
+  $('goals').addEventListener('pointerdown', (e) => {
+    const li = e.target.closest('li'); sorted = false;
+    if (!li || e.button > 0 || !ready || e.target.closest('label,.edit,[data-role=x]') || (e.pointerType === 'touch' && !e.target.closest('.sort'))) return;
+    const y0 = e.clientY + scrollY, top = li.offsetTop;
+    const mv = (ev) => {
+      if (ev.pointerId !== e.pointerId) return;
+      const dy = ev.clientY + scrollY - y0;
+      if (!sorting) { if (Math.abs(dy) < 5) return; editing?.(true); sorting = sorted = true; li.classList.add('drag'); }
+      const mid = top + dy + li.offsetHeight / 2; let o;
+      while ((o = li.previousElementSibling) && mid < o.offsetTop + o.offsetHeight / 2) li.after(o);
+      while ((o = li.nextElementSibling) && mid > o.offsetTop + o.offsetHeight / 2) li.before(o);
+      li.style.transform = `translateY(${top + dy - li.offsetTop}px)`;
+    };
+    const up = (ev) => {
+      if (ev.pointerId !== e.pointerId) return;
+      ['pointermove', 'pointerup', 'pointercancel'].forEach((t, i) => removeEventListener(t, i ? up : mv));
+      if (!sorting) return;
+      sorting = false; li.classList.remove('drag'); li.style.transform = '';
+      saveOrder(); if (stale) { stale = false; drawGoals(); }
+    };
+    addEventListener('pointermove', mv); addEventListener('pointerup', up); addEventListener('pointercancel', up);
+  });
+  $('goals').addEventListener('click', (e) => { if (sorted) { sorted = false; e.preventDefault(); e.stopPropagation(); } }, true); // the end of a drag is not a click
+  $('goals').addEventListener('keydown', (e) => {
+    const li = e.target.closest('.sort')?.parentElement, o = li && { ArrowUp: li.previousElementSibling, ArrowDown: li.nextElementSibling }[e.key];
+    if (o === undefined || !li || !ready) return;
+    e.preventDefault(); if (!o) return;
+    if (e.key === 'ArrowUp') li.after(o); else li.before(o);
+    saveOrder();
+  });
   $('renew').onclick = () => { const done = list('goal').filter((g) => g.done); if (done.length) remove(done, 'Cleared ' + done.length + (done.length === 1 ? ' goal' : ' goals')); };
 
   /* ---------- start ---------- */
